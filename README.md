@@ -23,8 +23,8 @@ The long-term goal is to build an application that can run in containers and be 
 | Login, logout, and session management | Implemented |
 | CSRF protection for forms | Implemented |
 | Private file storage and ownership-based access control | Implemented |
-| Upload, download, and deletion activity logs | In progress |
-| Recent activity displayed on the dashboard | Planned |
+| Upload, download, and deletion activity logs | Implemented |
+| Recent activity displayed on the dashboard | Implemented |
 | File search and storage usage/quotas | Planned |
 | Improved dashboard and responsive UI | Planned |
 | Database migrations and automated tests | Planned |
