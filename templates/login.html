@@ -1,60 +1,27 @@
-<!DOCTYPE html>
-<html lang="en">
+{% extends "base.html" %}
 
-<head>
+{% block title %}Log in · CloudBox{% endblock %}
+{% block main_class %}auth-page{% endblock %}
 
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+{% block content %}
+    <h1 class="page-title">Log in</h1>
 
-    <title>Login | CloudBox</title>
+    <form method="POST" class="auth-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-
-</head>
-
-<body>
-
-    <div class="container">
-
-        <h1>CloudBox</h1>
-        <p>Login to your account</p>
-
-        {% for message in get_flashed_messages() %}
-        <p>{{ message }}</p>
-        {% endfor %}
-
-        <div class="upload-box">
-
-            <form method="POST">
-
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
-                <label>Username</label>
-
-                <input type="text" name="username" placeholder="Enter username" required>
-
-                <label>Password</label>
-
-                <input type="password" name="password" placeholder="Enter password" required>
-
-                <button type="submit">
-                    Login
-                </button>
-
-            </form>
-
+        <div class="field">
+            <label for="username">Username</label>
+            <input type="text" id="username" name="username" autocomplete="username"
+                   autocapitalize="none" spellcheck="false" required>
         </div>
 
-        <p>
-            Don't have an account?
+        <div class="field">
+            <label for="password">Password</label>
+            <input type="password" id="password" name="password" autocomplete="current-password" required>
+        </div>
 
-            <a href="{{ url_for('register') }}">
-                Register
-            </a>
-        </p>
+        <button type="submit" class="button button-primary">Log in</button>
+    </form>
 
-    </div>
-
-</body>
-
-</html>
+    <p class="auth-switch">New to CloudBox? <a href="{{ url_for('register') }}">Create an account</a></p>
+{% endblock %}
