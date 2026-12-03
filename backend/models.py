@@ -3,7 +3,7 @@ from flask_sqlalchemy import SQLAlchemy
 db = SQLAlchemy()
 
 
-class File(db.Model):
+class File(db.Model):  # type: ignore[name-defined]
 
     __tablename__ = "files"
 
@@ -38,7 +38,7 @@ class File(db.Model):
     )
 
 
-class User(db.Model):
+class User(db.Model):  # type: ignore[name-defined]
 
     __tablename__ = "users"
 
@@ -61,7 +61,7 @@ class User(db.Model):
     )
 
 
-class ActivityLog(db.Model):
+class ActivityLog(db.Model):  # type: ignore[name-defined]
 
     __tablename__ = "activity_logs"
 

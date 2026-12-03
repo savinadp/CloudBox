@@ -1,56 +1,31 @@
-<!DOCTYPE html>
-<html lang="en">
+{% extends "base.html" %}
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+{% block title %}Create an account · CloudBox{% endblock %}
+{% block main_class %}auth-page{% endblock %}
 
-    <title>Register | CloudBox</title>
+{% block content %}
+    <h1 class="page-title">Create an account</h1>
 
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-</head>
+    <form action="{{ url_for('register') }}" method="POST" class="auth-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-<body>
-
-    <div class="container">
-
-        <h1>CloudBox</h1>
-        <p>Create your account</p>
-
-        {% for message in get_flashed_messages() %}
-        <p>{{ message }}</p>
-        {% endfor %}
-
-        <div class="upload-box">
-
-            <form action="{{ url_for('register') }}" method="POST">
-
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
-                <label>Username</label>
-
-                <input type="text" name="username" placeholder="Username" minlength="3" maxlength="30" required>
-
-                <label>Password</label>
-
-                <input type="password" name="password" placeholder="Password" minlength="12" maxlength="128" required>
-
-                <button type="submit">
-                    Create Account
-                </button>
-
-            </form>
-
+        <div class="field">
+            <label for="username">Username</label>
+            <input type="text" id="username" name="username" autocomplete="username"
+                   autocapitalize="none" spellcheck="false" minlength="3" maxlength="30"
+                   aria-describedby="username-help" required>
+            <small id="username-help">Use 3–30 letters, numbers, or underscores.</small>
         </div>
 
-        <p>
-            <a href="{{ url_for('home') }}">
-                Back to Home
-            </a>
-        </p>
+        <div class="field">
+            <label for="password">Password</label>
+            <input type="password" id="password" name="password" autocomplete="new-password"
+                   minlength="12" maxlength="128" aria-describedby="password-help" required>
+            <small id="password-help">Use 12–128 characters.</small>
+        </div>
 
-    </div>
+        <button type="submit" class="button button-primary">Create account</button>
+    </form>
 
-</body>
-
-</html>
+    <p class="auth-switch">Already have an account? <a href="{{ url_for('login') }}">Log in</a></p>
+{% endblock %}
