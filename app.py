@@ -17,7 +17,9 @@ app = create_app({
         port=int(os.getenv("DB_PORT", "5432")),
         database=os.getenv("DB_NAME")
     ),
-    "SECRET_KEY": os.getenv("SECRET_KEY")
+    "SECRET_KEY": os.getenv("SECRET_KEY"),
+    "STORAGE_BACKEND": os.getenv("STORAGE_BACKEND", "local"),
+    "S3_BUCKET": os.getenv("S3_BUCKET"),
 })
 
 
