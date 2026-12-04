@@ -23,9 +23,9 @@ CloudBox is a Flask web app for managing private files. Users can create an acco
 
 ## How it works
 
-Flask serves the Jinja templates and handles requests. PostgreSQL stores accounts, file metadata, ownership, and activity records. Uploaded files are stored on disk in `uploads/`.
+Flask serves the Jinja templates and handles requests. PostgreSQL stores accounts, file metadata, ownership, and activity records. CloudBox stores uploads in `uploads/` by default. To use a private S3 bucket, follow the [S3 setup guide](docs/s3-setup.md).
 
-- [app.py](app.py) configures Flask and registers routes.
+- [app.py](app.py) loads environment settings and starts Flask.
 - [backend/](backend/) contains the authentication, file handling, and database models.
 - [templates/](templates/) and [static/](static/) contain the interface and styles.
 
@@ -43,16 +43,7 @@ python -m pip install -r requirements.txt
 
 On Windows PowerShell, use `py -3.13 -m venv .venv` and `.\.venv\Scripts\Activate.ps1` for the first two commands.
 
-Create a `.env` file next to `app.py` with your local database credentials. Generate the secret key with `python -c "import secrets; print(secrets.token_hex(32))"`.
-
-```dotenv
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=cloudbox
-DB_USER=postgres
-DB_PASSWORD="your-local-password"
-SECRET_KEY=your-generated-secret
-```
+If you’re setting up CloudBox for the first time, copy [.env.example](.env.example) to `.env` next to `app.py`. Fill in your PostgreSQL credentials and generate `SECRET_KEY` with `python -c "import secrets; print(secrets.token_hex(32))"`.
 
 Initialize the tables and start the app.
 
@@ -63,6 +54,14 @@ python app.py
 
 Open <http://127.0.0.1:5000>. Register a test account, upload a small `.txt` file, and check that it appears in the file list and activity feed.
 
+## Run the tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+The tests cover both storage modes. The S3 tests use stubbed responses and require no AWS account.
+
 ## Roadmap
 
-Planned work includes schema migrations, automated tests, Docker Compose, and CI.
+Planned work includes schema migrations, Docker Compose, and CI.
