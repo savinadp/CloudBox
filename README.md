@@ -2,7 +2,7 @@
 
 CloudBox is a Flask web app for managing private files. Users can create an account, upload and search their files, and review recent activity from a responsive dashboard. The app runs locally with PostgreSQL.
 
-**Stack** · Python, Flask, PostgreSQL, SQLAlchemy, Jinja, and CSS
+**Tech Stack** · Python, Flask, PostgreSQL, SQLAlchemy, Jinja, and CSS
 
 ## Screenshots
 
@@ -64,4 +64,4 @@ The tests cover both storage modes. The S3 tests use stubbed responses and requi
 
 ## Roadmap
 
-Planned work includes schema migrations, Docker Compose, and CI.
+Planned work includes Docker Compose, and CI.
