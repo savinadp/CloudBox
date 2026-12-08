@@ -60,10 +60,9 @@ def home():
             return redirect(url_for("home"))
 
         file_type = filename.rsplit(".", 1)[1].lower()
-
-        stored_name = f"{uuid4().hex}.{file_type}"
-
+        user_id = session["user_id"]
         storage = current_app.extensions["file_storage"]
+        stored_name = storage.key_for(user_id, f"{uuid4().hex}.{file_type}")
 
         try:
             file_size = storage.save(stored_name, file)
@@ -73,7 +72,7 @@ def home():
                 stored_name=stored_name,
                 file_size=file_size,
                 file_type=file_type,
-                user_id=session["user_id"]
+                user_id=user_id
             )
 
             db.session.add(new_file)

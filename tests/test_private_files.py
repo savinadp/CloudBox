@@ -181,7 +181,7 @@ class S3FileWorkflowTests(FileWorkflowTestCase):
         self.object_id = UUID(int=1)
         self.object_params = {
             "Bucket": "cloudbox-test-bucket",
-            "Key": f"{self.object_id.hex}.txt",
+            "Key": f"users/1/{self.object_id.hex}.txt",
         }
         client = boto3.Session(
             aws_access_key_id="test",
@@ -253,6 +253,48 @@ class S3FileWorkflowTests(FileWorkflowTestCase):
             self.assertEqual(ActivityLog.query.one().action, "Uploaded")
 
         self.stubber.add_response("delete_object", {}, expected_params=self.object_params)
+        self.assertIn(b"File deleted successfully.", self.post_delete(owner, file_id).data)
+
+    def test_uploads_are_grouped_by_user(self):
+        owner = self.signed_in_client("owner")
+        other_user = self.signed_in_client("other_user")
+        self.expect_upload()
+        second_key = f"users/2/{self.object_id.hex}.txt"
+        self.stubber.add_response("put_object", {}, expected_params={
+            **self.object_params, "Key": second_key, "Body": FILE_CONTENT,
+        })
+
+        with patch("backend.files.uuid4", return_value=self.object_id):
+            for client in (owner, other_user):
+                self.assertIn(b"File uploaded successfully.", self.post_upload(client).data)
+
+        with self.app.app_context():
+            files = File.query.order_by(File.user_id).all()
+            self.assertEqual([file.stored_name for file in files], [
+                self.object_params["Key"], second_key,
+            ])
+
+    def test_existing_s3_file_uses_its_original_key(self):
+        owner = self.signed_in_client("owner")
+        original_key = f"{self.object_id.hex}.txt"
+        with self.app.app_context():
+            file = File(
+                filename=FILENAME, stored_name=original_key, file_size=len(FILE_CONTENT),
+                file_type="txt", user_id=User.query.filter_by(username="owner").one().id,
+            )
+            db.session.add(file)
+            db.session.commit()
+            file_id = file.id
+
+        params = {**self.object_params, "Key": original_key}
+        self.stubber.add_response("get_object", {
+            "Body": StreamingBody(BytesIO(FILE_CONTENT), len(FILE_CONTENT)),
+        }, expected_params=params)
+        self.stubber.add_response("delete_object", {}, expected_params=params)
+
+        with owner.get(f"/download/{file_id}") as download:
+            self.assertEqual(download.status_code, 200)
+            self.assertEqual(download.data, FILE_CONTENT)
         self.assertIn(b"File deleted successfully.", self.post_delete(owner, file_id).data)
 
     def test_s3_upload_is_cleaned_up_when_database_write_fails(self):

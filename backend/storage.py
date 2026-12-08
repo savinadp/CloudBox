@@ -11,6 +11,9 @@ class LocalStorage:
         self.folder = folder
         self.folder.mkdir(exist_ok=True)
 
+    def key_for(self, user_id, name):
+        return name
+
     def save(self, name, file):
         path = self.folder / name
         file.save(path)
@@ -29,6 +32,9 @@ class S3Storage:
     def __init__(self, client, bucket):
         self.client = client
         self.bucket = bucket
+
+    def key_for(self, user_id, name):
+        return f"users/{user_id}/{name}"
 
     def save(self, name, file):
         # Flask limits uploads to 5 MiB, so one request can send the whole file.
