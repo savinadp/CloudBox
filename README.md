@@ -2,7 +2,7 @@
 
 CloudBox is a Flask web app for managing private files. Users can create an account, upload and search their files, and review recent activity from a responsive dashboard. The app runs locally with PostgreSQL.
 
-**Tech Stack** · Python, Flask, PostgreSQL, SQLAlchemy, Jinja, and CSS
+**Tech Stack** · Python, Flask, PostgreSQL, SQLAlchemy, Amazon S3, Jinja, and CSS
 
 ## Screenshots
 
@@ -21,13 +21,24 @@ CloudBox is a Flask web app for managing private files. Users can create an acco
 - Register and sign in using session-based authentication. CloudBox hashes passwords, checks file ownership, and protects forms with Flask-WTF CSRF tokens.
 - Upload TXT, PDF, PNG, or JPG/JPEG files with a 5 MiB request limit. CloudBox sanitizes display filenames and uses UUID-based storage names.
 
-## How it works
+## Architecture
 
-Flask serves the Jinja templates and handles requests. PostgreSQL stores accounts, file metadata, ownership, and activity records. CloudBox stores uploads in `uploads/` by default. To use a private S3 bucket, follow the [S3 setup guide](docs/s3-setup.md).
+CloudBox is a single Flask application. It renders the sign-in, registration, and dashboard pages on the server with [Jinja templates](templates/) and serves the [CSS](static/) for those pages.
 
-- [app.py](app.py) loads environment settings and starts Flask.
-- [backend/](backend/) contains the authentication, file handling, and database models.
-- [templates/](templates/) and [static/](static/) contain the interface and styles.
+```mermaid
+flowchart TD
+    Browser[Browser] <-->|Requests and responses| Flask[Flask application]
+    Flask --> UI[Jinja templates and CSS]
+    Flask <-->|SQLAlchemy| DB[(PostgreSQL)]
+    Flask -->|Upload, download, delete| Storage[Configured file storage]
+    Storage --> Local[Local uploads directory]
+    Storage --> S3[(Private Amazon S3 bucket)]
+```
+
+- **Application setup.** [app.py](app.py) loads environment settings. The [Flask app factory](backend/application.py) registers routes, enables CSRF protection, and configures the database and file storage.
+- **Request handling.** [auth.py](backend/auth.py) manages accounts and sign-in sessions. [files.py](backend/files.py) handles uploads, search, downloads, and deletions, using the signed-in user's ID to scope file access and activity.
+- **Database.** [SQLAlchemy models](backend/models.py) store accounts, file metadata and ownership, and activity records in PostgreSQL.
+- **File storage.** CloudBox supports a private Amazon S3 bucket via Boto3 and the local `uploads/` directory through the same [storage interface](backend/storage.py). Local storage is the default. Set `STORAGE_BACKEND=s3` and `S3_BUCKET` to select S3. Flask serves downloads after checking file ownership in either mode.
 
 ## Run locally
 
