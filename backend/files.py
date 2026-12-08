@@ -2,7 +2,7 @@ from uuid import uuid4
 
 from flask import (
     current_app, flash, redirect, render_template, request,
-    send_from_directory, session, url_for
+    session, url_for
 )
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.utils import secure_filename
@@ -63,15 +63,15 @@ def home():
 
         stored_name = f"{uuid4().hex}.{file_type}"
 
-        file_path = current_app.config["UPLOAD_FOLDER"] / stored_name
+        storage = current_app.extensions["file_storage"]
 
         try:
-            file.save(file_path)
+            file_size = storage.save(stored_name, file)
 
             new_file = File(
                 filename=filename,
                 stored_name=stored_name,
-                file_size=file_path.stat().st_size,
+                file_size=file_size,
                 file_type=file_type,
                 user_id=session["user_id"]
             )
@@ -82,7 +82,11 @@ def home():
 
         except (OSError, SQLAlchemyError):
             db.session.rollback()
-            file_path.unlink(missing_ok=True)
+            current_app.logger.exception("Upload failed for %s", stored_name)
+            try:
+                storage.delete(stored_name)
+            except OSError:
+                current_app.logger.exception("Upload cleanup failed for %s", stored_name)
             flash("File upload failed.")
             return redirect(url_for("home"))
 
@@ -125,12 +129,13 @@ def download_file(file_id):
         user_id=session["user_id"]
     ).first_or_404()
 
-    response = send_from_directory(
-        current_app.config["UPLOAD_FOLDER"],
-        file.stored_name,
-        as_attachment=True,
-        download_name=file.filename
-    )
+    storage = current_app.extensions["file_storage"]
+    try:
+        response = storage.download(file.stored_name, file.filename)
+    except OSError:
+        current_app.logger.exception("Download failed for %s", file.stored_name)
+        flash("Download failed.")
+        return redirect(url_for("home"))
 
     try:
         log_activity("Downloaded", file.filename)
@@ -152,27 +157,25 @@ def delete_file(file_id):
     file = File.query.filter_by(
         id=file_id,
         user_id=session["user_id"]
-    ).first_or_404()
+    ).with_for_update().first_or_404()
 
-    file_path = current_app.config["UPLOAD_FOLDER"] / file.stored_name
+    storage = current_app.extensions["file_storage"]
+    stored_name = file.stored_name
 
     try:
         log_activity("Deleted", file.filename)
         db.session.delete(file)
+        db.session.flush()
+        storage.delete(stored_name)
         db.session.commit()
 
-    except SQLAlchemyError:
+    except (OSError, SQLAlchemyError):
         db.session.rollback()
+        current_app.logger.exception("Deletion failed for %s", stored_name)
         flash("File deletion failed.")
         return redirect(url_for("home"))
 
-    try:
-        file_path.unlink(missing_ok=True)
-        flash("File deleted successfully.")
-
-    except OSError:
-        flash("Database record removed, but storage cleanup failed.")
-
+    flash("File deleted successfully.")
     return redirect(url_for("home"))
 
 

@@ -3,6 +3,13 @@ import unittest
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from uuid import UUID
+
+import boto3
+from botocore.response import StreamingBody
+from botocore.stub import Stubber
+from sqlalchemy.exc import SQLAlchemyError
 
 from backend.application import create_app
 from backend.models import ActivityLog, File, User, db
@@ -13,7 +20,7 @@ FILE_CONTENT = b"Private CloudBox notes\n"
 PASSWORD = "test-password-123"
 
 
-class PrivateFileWorkflowTests(unittest.TestCase):
+class FileWorkflowTestCase(unittest.TestCase):
     def setUp(self):
         self.upload_folder = Path(self.enterContext(TemporaryDirectory())) / "uploads"
         self.app = create_app({
@@ -21,11 +28,15 @@ class PrivateFileWorkflowTests(unittest.TestCase):
             "SECRET_KEY": "private-file-workflow-tests",
             "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
             "UPLOAD_FOLDER": self.upload_folder,
+            **self.storage_config(),
         })
 
         with self.app.app_context():
             db.create_all()
             self.addCleanup(db.engine.dispose)
+
+    def storage_config(self):
+        return {}
 
     def csrf_token(self, client, path):
         page = client.get(path)
@@ -53,11 +64,14 @@ class PrivateFileWorkflowTests(unittest.TestCase):
         self.assertEqual(login.location, "/")
         return client
 
-    def upload_file(self, client):
-        response = client.post("/", data={
+    def post_upload(self, client):
+        return client.post("/", data={
             "file": (BytesIO(FILE_CONTENT), FILENAME),
             "csrf_token": self.csrf_token(client, "/"),
         }, follow_redirects=True)
+
+    def upload_file(self, client):
+        response = self.post_upload(client)
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"File uploaded successfully.", response.data)
         self.assertIn(FILENAME.encode(), response.data)
@@ -65,11 +79,20 @@ class PrivateFileWorkflowTests(unittest.TestCase):
 
         with self.app.app_context():
             uploaded_file = File.query.one()
-            return uploaded_file.id, self.upload_folder / uploaded_file.stored_name
+            self.assertEqual(uploaded_file.file_size, len(FILE_CONTENT))
+            return uploaded_file.id, uploaded_file.stored_name
 
+    def post_delete(self, client, file_id):
+        return client.post(f"/delete/{file_id}", data={
+            "csrf_token": self.csrf_token(client, "/"),
+        }, follow_redirects=True)
+
+
+class PrivateFileWorkflowTests(FileWorkflowTestCase):
     def test_owner_can_upload_download_and_delete_with_activity(self):
         owner = self.signed_in_client("owner")
-        file_id, stored_path = self.upload_file(owner)
+        file_id, stored_name = self.upload_file(owner)
+        stored_path = self.upload_folder / stored_name
         self.assertEqual(stored_path.read_bytes(), FILE_CONTENT)
 
         with owner.get(f"/download/{file_id}") as download:
@@ -80,9 +103,7 @@ class PrivateFileWorkflowTests(unittest.TestCase):
                 f"attachment; filename={FILENAME}",
             )
 
-        dashboard = owner.post(f"/delete/{file_id}", data={
-            "csrf_token": self.csrf_token(owner, "/"),
-        }, follow_redirects=True)
+        dashboard = self.post_delete(owner, file_id)
         self.assertEqual(dashboard.status_code, 200)
         self.assertIn(b"File deleted successfully.", dashboard.data)
         self.assertIn(b"No files uploaded yet.", dashboard.data)
@@ -107,7 +128,7 @@ class PrivateFileWorkflowTests(unittest.TestCase):
     def test_other_account_cannot_see_download_or_delete_private_file(self):
         owner = self.signed_in_client("owner")
         other_user = self.signed_in_client("other_user")
-        file_id, stored_path = self.upload_file(owner)
+        file_id, stored_name = self.upload_file(owner)
 
         dashboard = other_user.get("/")
         self.assertEqual(dashboard.status_code, 200)
@@ -119,7 +140,7 @@ class PrivateFileWorkflowTests(unittest.TestCase):
             "csrf_token": self.csrf_token(other_user, "/"),
         })
         self.assertEqual(deletion.status_code, 404)
-        self.assertEqual(stored_path.read_bytes(), FILE_CONTENT)
+        self.assertEqual((self.upload_folder / stored_name).read_bytes(), FILE_CONTENT)
 
         with self.app.app_context():
             self.assertIsNotNone(db.session.get(File, file_id))
@@ -150,6 +171,103 @@ class PrivateFileWorkflowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(list(self.upload_folder.iterdir()), [])
 
+        with self.app.app_context():
+            self.assertEqual(File.query.count(), 0)
+            self.assertEqual(ActivityLog.query.count(), 0)
+
+
+class S3FileWorkflowTests(FileWorkflowTestCase):
+    def storage_config(self):
+        self.object_id = UUID(int=1)
+        self.object_params = {
+            "Bucket": "cloudbox-test-bucket",
+            "Key": f"{self.object_id.hex}.txt",
+        }
+        client = boto3.Session(
+            aws_access_key_id="test",
+            aws_secret_access_key="test",
+            region_name="us-east-1",
+        ).client("s3")
+        self.addCleanup(client.close)
+        self.stubber = self.enterContext(Stubber(client))
+        self.addCleanup(self.stubber.assert_no_pending_responses)
+        self.enterContext(patch("backend.application.boto3.client", return_value=client))
+        return {"STORAGE_BACKEND": "s3", "S3_BUCKET": self.object_params["Bucket"]}
+
+    def expect_upload(self):
+        self.stubber.add_response(
+            "put_object", {}, expected_params={**self.object_params, "Body": FILE_CONTENT}
+        )
+
+    def upload_to_s3(self, owner):
+        self.expect_upload()
+        with patch("backend.files.uuid4", return_value=self.object_id):
+            file_id, stored_name = self.upload_file(owner)
+        self.assertEqual(stored_name, self.object_params["Key"])
+        return file_id
+
+    def test_private_file_workflow_uses_s3(self):
+        owner = self.signed_in_client("owner")
+        other_user = self.signed_in_client("other_user")
+        file_id = self.upload_to_s3(owner)
+        self.assertFalse(self.upload_folder.exists())
+
+        self.assertEqual(other_user.get(f"/download/{file_id}").status_code, 404)
+        self.assertEqual(self.post_delete(other_user, file_id).status_code, 404)
+
+        body = BytesIO(FILE_CONTENT)
+        self.stubber.add_response("get_object", {
+            "Body": StreamingBody(body, len(FILE_CONTENT)),
+        }, expected_params=self.object_params)
+        with owner.get(f"/download/{file_id}") as download:
+            self.assertEqual(download.status_code, 200)
+            self.assertEqual(download.data, FILE_CONTENT)
+            self.assertEqual(
+                download.headers["Content-Disposition"],
+                f"attachment; filename={FILENAME}",
+            )
+        self.assertTrue(body.closed)
+
+        self.stubber.add_response("delete_object", {}, expected_params=self.object_params)
+        self.assertIn(b"File deleted successfully.", self.post_delete(owner, file_id).data)
+        with self.app.app_context():
+            self.assertIsNone(db.session.get(File, file_id))
+            activities = ActivityLog.query.order_by(ActivityLog.id).all()
+            self.assertEqual([entry.action for entry in activities], [
+                "Uploaded", "Downloaded", "Deleted",
+            ])
+
+    def test_failed_s3_delete_can_be_retried(self):
+        owner = self.signed_in_client("owner")
+        file_id = self.upload_to_s3(owner)
+        self.stubber.add_client_error(
+            "delete_object", service_error_code="AccessDenied", http_status_code=403,
+            expected_params=self.object_params,
+        )
+
+        with self.assertLogs(self.app.logger, level="ERROR"):
+            response = self.post_delete(owner, file_id)
+        self.assertIn(b"File deletion failed.", response.data)
+        with self.app.app_context():
+            self.assertIsNotNone(db.session.get(File, file_id))
+            self.assertEqual(ActivityLog.query.one().action, "Uploaded")
+
+        self.stubber.add_response("delete_object", {}, expected_params=self.object_params)
+        self.assertIn(b"File deleted successfully.", self.post_delete(owner, file_id).data)
+
+    def test_s3_upload_is_cleaned_up_when_database_write_fails(self):
+        owner = self.signed_in_client("owner")
+        self.expect_upload()
+        self.stubber.add_response("delete_object", {}, expected_params=self.object_params)
+
+        with (
+            patch("backend.files.uuid4", return_value=self.object_id),
+            patch.object(db.session, "commit", side_effect=SQLAlchemyError("test failure")),
+            self.assertLogs(self.app.logger, level="ERROR"),
+        ):
+            response = self.post_upload(owner)
+
+        self.assertIn(b"File upload failed.", response.data)
         with self.app.app_context():
             self.assertEqual(File.query.count(), 0)
             self.assertEqual(ActivityLog.query.count(), 0)
